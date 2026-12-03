@@ -56,6 +56,7 @@ interface CheckinRecord {
 interface CheckinData {
   date: string;
   tasks: Task[];
+  yesterdayTasks: Task[];
   checkin: CheckinRecord | null;
 }
 
@@ -130,14 +131,21 @@ export default function DailyCheckin({ onCreateTask }: DailyCheckinProps) {
       const response = await api.get<{ data: CheckinData }>('/tasks/daily-checkin/today');
       const next = response.data.data;
       setData(next);
-      setStatusValues(Object.fromEntries(next.tasks.map((task) => [task.id, task.status])));
-      setDateValues(Object.fromEntries(next.tasks.map((task) => [task.id, {
+      const allTasks = [...new Map([...next.tasks, ...next.yesterdayTasks].map((task) => [task.id, task])).values()];
+      setStatusValues(Object.fromEntries(allTasks.map((task) => [task.id, task.status])));
+      setDateValues(Object.fromEntries(allTasks.map((task) => [task.id, {
         startDate: task.startDate?.slice(0, 10) ?? '',
         dueDate: task.dueDate?.slice(0, 10) ?? '',
       }])));
       const record = next.checkin;
-      setReviewConfirmed(record?.reviewConfirmed ?? false);
-      setReviewedTaskIds(record?.reviewedTaskIds ?? []);
+      const yesterdayTaskIds = next.yesterdayTasks.map((task) => task.id);
+      const storedReviewedTaskIds = record?.reviewedTaskIds ?? [];
+      const reviewMatchesYesterdayPlan = storedReviewedTaskIds.length === yesterdayTaskIds.length &&
+        yesterdayTaskIds.every((taskId) => storedReviewedTaskIds.includes(taskId));
+      setReviewConfirmed(Boolean(record?.reviewConfirmed && reviewMatchesYesterdayPlan));
+      setReviewedTaskIds(record?.reviewConfirmed && reviewMatchesYesterdayPlan
+        ? yesterdayTaskIds
+        : storedReviewedTaskIds.filter((taskId) => yesterdayTaskIds.includes(taskId)));
       setPlanConfirmed(record?.planConfirmed ?? false);
       setPlannedTaskIds(record?.plannedTaskIds ?? []);
       setBlockerStatus(record?.blockerStatus ?? null);
@@ -169,21 +177,23 @@ export default function DailyCheckin({ onCreateTask }: DailyCheckinProps) {
   useEffect(() => { void loadBlockers(); }, [loadBlockers]);
 
   const tasks = data?.tasks ?? [];
+  const yesterdayTasks = data?.yesterdayTasks ?? [];
   const matchesSearch = (task: Task, query: string) => {
     const term = normalizeSearch(query.trim());
     if (!term) return true;
     return [task.taskCode, task.title, task.project ?? '']
       .some((value) => normalizeSearch(value).includes(term));
   };
-  const reviewTasks = tasks.filter((task) => matchesSearch(task, reviewSearch));
+  const reviewTasks = yesterdayTasks.filter((task) => matchesSearch(task, reviewSearch));
   const planTasks = tasks.filter((task) => task.status !== 'GOLIVE' && matchesSearch(task, planSearch));
   const plannedTasks = useMemo(
     () => plannedTaskIds.map((id) => tasks.find((task) => task.id === id)).filter((task): task is Task => Boolean(task)),
     [plannedTaskIds, tasks],
   );
-  const completedYesterday = tasks.filter((task) =>
+  const completedYesterday = yesterdayTasks.filter((task) =>
     (statusValues[task.id] ?? task.status) === 'DONE' || (statusValues[task.id] ?? task.status) === 'GOLIVE',
   );
+  const currentlyAssignedTaskIds = new Set(tasks.map((task) => task.id));
   const completedSteps = Number(reviewConfirmed) + Number(planConfirmed) + Number(blockerStatus !== null);
 
   const save = async (complete: boolean) => {
@@ -331,7 +341,7 @@ export default function DailyCheckin({ onCreateTask }: DailyCheckinProps) {
             <div className="rounded-xl bg-slate-50 p-4">
               <p className="text-xs font-extrabold uppercase tracking-wide text-slate-600">Hôm qua</p>
               <p className="mt-2 text-base font-bold text-slate-900">{completedYesterday.length} task hoàn thành</p>
-              <p className="mt-1.5 line-clamp-2 text-sm leading-5 text-slate-600">{completedYesterday.map((task) => task.title).join(', ') || 'Đã rà soát công việc được giao'}</p>
+              <p className="mt-1.5 line-clamp-2 text-sm leading-5 text-slate-600">{completedYesterday.map((task) => task.title).join(', ') || 'Không có task trong kế hoạch hôm qua đã xác nhận'}</p>
             </div>
             <div className="rounded-xl bg-blue-50/70 p-4">
               <p className="text-xs font-extrabold uppercase tracking-wide text-blue-800">Hôm nay</p>
@@ -390,7 +400,7 @@ export default function DailyCheckin({ onCreateTask }: DailyCheckinProps) {
                 <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-blue-100 text-xs font-black text-blue-700">1</span>
                 <div className="min-w-0 flex-1">
                   <h3 className="text-base font-extrabold text-slate-900">1. Hôm qua đã làm gì?</h3>
-                  <p className="mt-1 text-sm leading-5 text-slate-600">Rà soát task và cập nhật trạng thái mới nhất.</p>
+                  <p className="mt-1 text-sm leading-5 text-slate-600">Chỉ gồm task trong kế hoạch hôm qua đã được xác nhận.</p>
                 </div>
               </div>
               <label className="relative mt-4 block shrink-0">
@@ -411,14 +421,15 @@ export default function DailyCheckin({ onCreateTask }: DailyCheckinProps) {
                 )}
               </label>
               <div className="searchable-select-scrollbar mt-3 max-h-[360px] min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1">
-                {tasks.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-slate-200 p-5 text-center text-sm text-slate-500">Chưa có task được giao.</p>
+                {yesterdayTasks.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 p-5 text-center text-sm text-slate-500">Hôm qua không có task nào được xác nhận trong kế hoạch.</p>
                 ) : reviewTasks.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 p-5 text-center text-sm text-slate-500">Không tìm thấy công việc phù hợp.</p>
                 ) : reviewTasks.map((task) => {
                   const currentStatus = statusValues[task.id] ?? task.status;
                   const options = [currentStatus, ...STATUS_TRANSITIONS[task.status]]
                     .filter((status, index, list) => list.indexOf(status) === index);
+                  const canUpdateStatus = currentlyAssignedTaskIds.has(task.id);
                   return (
                     <article key={task.id} className="rounded-xl border border-slate-200 p-3">
                       <div className="flex items-start justify-between gap-2">
@@ -427,19 +438,25 @@ export default function DailyCheckin({ onCreateTask }: DailyCheckinProps) {
                           <p className="mt-1 line-clamp-2 text-sm font-semibold leading-5 text-slate-900">{task.title}</p>
                           <p className="mt-1.5 truncate text-xs text-slate-600">{task.project || 'Chưa phân dự án'}</p>
                         </div>
-                        <select
-                          aria-label={`Trạng thái ${task.taskCode}`}
-                          value={currentStatus}
-                          onChange={(event) => setStatusValues((previous) => ({
-                            ...previous,
-                            [task.id]: event.target.value as TaskStatus,
-                          }))}
-                          className="max-w-36 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold text-slate-800"
-                        >
-                          {options.map((status) => <option key={status} value={status}>{STATUS_META[status].label}</option>)}
-                        </select>
+                        {canUpdateStatus ? (
+                          <select
+                            aria-label={`Trạng thái ${task.taskCode}`}
+                            value={currentStatus}
+                            onChange={(event) => setStatusValues((previous) => ({
+                              ...previous,
+                              [task.id]: event.target.value as TaskStatus,
+                            }))}
+                            className="max-w-36 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold text-slate-800"
+                          >
+                            {options.map((status) => <option key={status} value={status}>{STATUS_META[status].label}</option>)}
+                          </select>
+                        ) : (
+                          <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-xs font-bold text-slate-700">
+                            {STATUS_META[currentStatus].label}
+                          </span>
+                        )}
                       </div>
-                      {currentStatus === 'IN_PROGRESS' && task.status !== 'IN_PROGRESS' && (
+                      {canUpdateStatus && currentStatus === 'IN_PROGRESS' && task.status !== 'IN_PROGRESS' && (
                         <div className="mt-3 grid grid-cols-2 gap-2">
                           <label className="text-xs font-bold text-slate-600">
                             Ngày bắt đầu
@@ -474,7 +491,7 @@ export default function DailyCheckin({ onCreateTask }: DailyCheckinProps) {
               <button
                 type="button"
                 onClick={() => {
-                  setReviewedTaskIds(tasks.map((task) => task.id));
+                  setReviewedTaskIds(yesterdayTasks.map((task) => task.id));
                   setReviewConfirmed(true);
                 }}
                 className={`mt-auto inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl px-3 py-3 pt-3 text-sm font-extrabold transition ${reviewConfirmed ? 'bg-emerald-50 text-emerald-700' : 'border border-slate-200 text-slate-700 hover:bg-slate-50'}`}

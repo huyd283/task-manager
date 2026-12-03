@@ -132,22 +132,47 @@ export async function stats(req: Request, res: Response) {
   const employees = await employeesForDate(date, req.user!.id, projectId);
   const ids = employees.map((employee) => Number(employee.userId));
   const plannedCounts = new Map<number, number>();
+  const previousPlanIdsByUser = new Map<number, Set<number>>();
   if (ids.length > 0) {
     const [plannedRows] = await pool.query<Array<RowDataPacket & { userId: number; count: number }>>(
-      `SELECT user_id AS userId, COUNT(*) AS count
-       FROM daily_checkin_tasks
-       WHERE checkin_date = ? AND user_id IN (${ids.map(() => '?').join(',')})
-       GROUP BY user_id`,
+      `SELECT dct.user_id AS userId, COUNT(*) AS count
+       FROM daily_checkin_tasks dct
+       JOIN daily_checkins c
+         ON c.user_id = dct.user_id
+        AND c.checkin_date = dct.checkin_date
+        AND c.plan_confirmed = 1
+       WHERE dct.checkin_date = ? AND dct.user_id IN (${ids.map(() => '?').join(',')})
+       GROUP BY dct.user_id`,
       [date, ...ids],
     );
     plannedRows.forEach((row) => plannedCounts.set(Number(row.userId), Number(row.count)));
+    const [previousPlanRows] = await pool.query<Array<RowDataPacket & { userId: number; taskId: number }>>(
+      `SELECT dct.user_id AS userId, dct.task_id AS taskId
+       FROM daily_checkin_tasks dct
+       JOIN daily_checkins previous_checkin
+         ON previous_checkin.user_id = dct.user_id
+        AND previous_checkin.checkin_date = dct.checkin_date
+       WHERE dct.checkin_date = DATE_SUB(?, INTERVAL 1 DAY)
+         AND dct.user_id IN (${ids.map(() => '?').join(',')})
+         AND previous_checkin.plan_confirmed = 1`,
+      [date, ...ids],
+    );
+    previousPlanRows.forEach((row) => {
+      const taskIds = previousPlanIdsByUser.get(Number(row.userId)) ?? new Set<number>();
+      taskIds.add(Number(row.taskId));
+      previousPlanIdsByUser.set(Number(row.userId), taskIds);
+    });
   }
 
   const summaries = employees.map((employee) => {
-    const reviewedTaskIds = storedTaskIds(employee.reviewedTaskIds);
+    const userId = Number(employee.userId);
+    const previousPlanIds = previousPlanIdsByUser.get(userId) ?? new Set<number>();
+    const reviewedTaskIds = employee.reviewConfirmed
+      ? storedTaskIds(employee.reviewedTaskIds).filter((taskId) => previousPlanIds.has(taskId))
+      : [];
     const complete = Boolean(employee.isComplete);
     return {
-      userId: Number(employee.userId),
+      userId,
       name: employee.name,
       employeeCode: employee.employeeCode,
       jobTitle: employee.jobTitle,
@@ -195,8 +220,7 @@ export async function stats(req: Request, res: Response) {
     ],
   );
   const blockers = Number(blockerCountRows[0].count);
-  const reviewedTasks = employees.reduce((total, employee) =>
-    total + (employee.reviewConfirmed ? storedTaskIds(employee.reviewedTaskIds).length : 0), 0);
+  const reviewedTasks = summaries.reduce((total, employee) => total + employee.reviewedTaskCount, 0);
 
   res.json({
     data: {
@@ -271,11 +295,27 @@ export async function employeeDetail(req: Request, res: Response) {
   const employee = rows[0];
   if (!employee) throw new HttpError(404, 'Employee not found');
 
-  const reviewedTaskIds = storedTaskIds(employee.reviewedTaskIds);
+  const [previousPlanRows] = await pool.query<Array<RowDataPacket & { taskId: number }>>(
+    `SELECT dct.task_id AS taskId
+     FROM daily_checkin_tasks dct
+     JOIN daily_checkins previous_checkin
+       ON previous_checkin.user_id = dct.user_id
+      AND previous_checkin.checkin_date = dct.checkin_date
+     WHERE dct.user_id = ?
+       AND dct.checkin_date = DATE_SUB(?, INTERVAL 1 DAY)
+       AND previous_checkin.plan_confirmed = 1`,
+    [rawUserId, date],
+  );
+  const previousPlanIds = new Set(previousPlanRows.map((row) => Number(row.taskId)));
+  const reviewedTaskIds = employee.reviewConfirmed
+    ? storedTaskIds(employee.reviewedTaskIds).filter((taskId) => previousPlanIds.has(taskId))
+    : [];
   const [plannedRows] = await pool.query<Array<RowDataPacket & { taskId: number }>>(
     `SELECT task_id AS taskId
-     FROM daily_checkin_tasks WHERE user_id = ? AND checkin_date = ?
-     ORDER BY position, task_id`,
+     FROM daily_checkin_tasks dct
+     JOIN daily_checkins c ON c.user_id = dct.user_id AND c.checkin_date = dct.checkin_date
+     WHERE dct.user_id = ? AND dct.checkin_date = ? AND c.plan_confirmed = 1
+     ORDER BY dct.position, dct.task_id`,
     [rawUserId, date],
   );
   const plannedTaskIds = plannedRows.map((row) => Number(row.taskId));

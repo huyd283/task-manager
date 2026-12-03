@@ -234,6 +234,8 @@ Mỗi lần nhắc Daily Check-in được ghi theo người nhận vào `notifi
 
 Các thay đổi triage trên blocker gắn task cũng được ghi vào `/api/tasks/:id/history?date=YYYY-MM-DD`.
 
+Ở Daily Check-in cá nhân, mục **Hôm qua đã làm gì?** chỉ liệt kê task đã chọn trong kế hoạch của ngày liền trước khi kế hoạch đó được xác nhận (`plan_confirmed = 1`). Danh sách kế hoạch hôm nay vẫn lấy task đang được giao; bản nháp chưa xác nhận không được tính là kế hoạch trong dashboard/báo cáo.
+
 ### External Daily Check-in export
 
 Endpoint external không dùng JWT/session hoặc API key riêng; xác thực bằng partner credential đã được Checkin cấp cho TomoHub (`CHECKIN_PARTNER_CODE` và `CHECKIN_PARTNER_TOKEN` trong `server/.env`):

@@ -153,6 +153,33 @@ export async function listTasks(filter: TaskFilter = {}): Promise<Task[]> {
   return rows.map(mapRow);
 }
 
+export async function listPreviousConfirmedPlanTasks(userId: number, checkinDate: string): Promise<Task[]> {
+  const [rows] = await pool.query<TaskRow[]>(
+    `${TASK_SELECT}
+     WHERE tasks.deleted_at IS NULL
+       AND EXISTS (
+         SELECT 1
+         FROM daily_checkin_tasks dct
+         JOIN daily_checkins previous_checkin
+           ON previous_checkin.user_id = dct.user_id
+          AND previous_checkin.checkin_date = dct.checkin_date
+         WHERE dct.task_id = tasks.id
+           AND dct.user_id = ?
+           AND dct.checkin_date = DATE_SUB(?, INTERVAL 1 DAY)
+           AND previous_checkin.plan_confirmed = 1
+       )
+     ORDER BY (
+       SELECT dct.position
+       FROM daily_checkin_tasks dct
+       WHERE dct.task_id = tasks.id
+         AND dct.user_id = ?
+         AND dct.checkin_date = DATE_SUB(?, INTERVAL 1 DAY)
+     ), tasks.id`,
+    [userId, checkinDate, userId, checkinDate],
+  );
+  return rows.map(mapRow);
+}
+
 export async function getTaskById(id: number): Promise<Task | null> {
   const [rows] = await pool.query<TaskRow[]>(
     `${TASK_SELECT} WHERE tasks.id = ? AND tasks.deleted_at IS NULL LIMIT 1`,

@@ -273,22 +273,28 @@ export async function saveTodayCheckin(userId: number, input: DailyCheckinInput)
     const reviewedTaskIds = uniqueIds(input.reviewedTaskIds);
     const plannedTaskIds = uniqueIds(input.plannedTaskIds);
     const statusTaskIds = input.statusUpdates.map((item) => item.taskId);
+    const [previousPlanRows] = await connection.query<Array<RowDataPacket & { taskId: number }>>(
+      `SELECT dct.task_id AS taskId
+       FROM daily_checkin_tasks dct
+       JOIN daily_checkins previous_checkin
+         ON previous_checkin.user_id = dct.user_id
+        AND previous_checkin.checkin_date = dct.checkin_date
+       WHERE dct.user_id = ?
+         AND dct.checkin_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)
+         AND previous_checkin.plan_confirmed = 1`,
+      [userId],
+    );
+    const previousConfirmedPlanIds = new Set(previousPlanRows.map((task) => Number(task.taskId)));
+    if (reviewedTaskIds.some((taskId) => !previousConfirmedPlanIds.has(taskId))) {
+      throw new HttpError(400, "Reviewed tasks must belong to yesterday's confirmed plan");
+    }
     if (input.reviewConfirmed || input.complete) {
-      const [assignedRows] = await connection.query<Array<RowDataPacket & { id: number }>>(
-        `SELECT t.id FROM tasks t
-         WHERE t.deleted_at IS NULL
-           AND (t.assignee_user_id = ? OR EXISTS (
-             SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ?
-           ))`,
-        [userId, userId],
-      );
       const reviewed = new Set(reviewedTaskIds);
-      if (assignedRows.some((task) => !reviewed.has(Number(task.id)))) {
-        throw new HttpError(400, 'Confirm the review of all currently assigned tasks');
+      if ([...previousConfirmedPlanIds].some((taskId) => !reviewed.has(taskId))) {
+        throw new HttpError(400, "Confirm the review of all tasks in yesterday's confirmed plan");
       }
     }
     await assertAssignedTasks(connection, userId, uniqueIds([
-      ...reviewedTaskIds,
       ...plannedTaskIds,
       ...statusTaskIds,
       ...(input.blockerTaskId === null ? [] : [input.blockerTaskId]),

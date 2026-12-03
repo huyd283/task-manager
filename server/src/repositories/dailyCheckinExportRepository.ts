@@ -155,7 +155,38 @@ export async function loadDailyCheckinExport(
   }
   if (rows.length === 0) return [];
 
-  const reviewedIdsByRecord = rows.map((row) => parseReviewedTaskIds(row.reviewedTaskIds));
+  const parsedReviewedIdsByRecord = rows.map((row) => parseReviewedTaskIds(row.reviewedTaskIds));
+  const userIds = [...new Set(rows.map((row) => Number(row.userId)))];
+  const previousPlanIdsByRecord = new Map<string, Set<number>>();
+  for (const batch of chunks(userIds, 500)) {
+    const [previousPlanRows] = await pool.query<Array<RowDataPacket & {
+      checkinDate: string;
+      userId: number | string;
+      taskId: number | string;
+    }>>(
+      `SELECT DATE_FORMAT(DATE_ADD(dct.checkin_date, INTERVAL 1 DAY), '%Y-%m-%d') AS checkinDate,
+              dct.user_id AS userId, dct.task_id AS taskId
+       FROM daily_checkin_tasks dct
+       JOIN daily_checkins previous_checkin
+         ON previous_checkin.user_id = dct.user_id
+        AND previous_checkin.checkin_date = dct.checkin_date
+       WHERE dct.checkin_date BETWEEN DATE_SUB(?, INTERVAL 1 DAY) AND DATE_SUB(?, INTERVAL 1 DAY)
+         AND dct.user_id IN (${batch.map(() => '?').join(',')})
+         AND previous_checkin.plan_confirmed = 1`,
+      [filters.fromDate, filters.toDate, ...batch],
+    );
+    previousPlanRows.forEach((task) => {
+      const key = `${task.checkinDate}:${Number(task.userId)}`;
+      const taskIds = previousPlanIdsByRecord.get(key) ?? new Set<number>();
+      taskIds.add(Number(task.taskId));
+      previousPlanIdsByRecord.set(key, taskIds);
+    });
+  }
+  const reviewedIdsByRecord = rows.map((row, index) => {
+    if (!row.reviewConfirmed) return [];
+    const previousPlanIds = previousPlanIdsByRecord.get(`${row.checkinDate}:${Number(row.userId)}`) ?? new Set<number>();
+    return parsedReviewedIdsByRecord[index].filter((taskId) => previousPlanIds.has(taskId));
+  });
   const reviewedIds = [...new Set(reviewedIdsByRecord.flat())];
   const taskById = new Map<number, DailyCheckinExportTask>();
   for (const batch of chunks(reviewedIds, 500)) {
@@ -176,7 +207,6 @@ export async function loadDailyCheckinExport(
     }
   }
 
-  const userIds = [...new Set(rows.map((row) => Number(row.userId)))];
   const plannedTasksByRecord = new Map<string, DailyCheckinExportTask[]>();
   for (const batch of chunks(userIds, 500)) {
     const [plannedRows] = await pool.query<TaskExportRow[]>(
@@ -186,6 +216,10 @@ export async function loadDailyCheckinExport(
        FROM daily_checkin_tasks dct
        JOIN tasks t ON t.id = dct.task_id
        LEFT JOIN projects p ON p.id = t.project_id
+       JOIN daily_checkins c
+         ON c.user_id = dct.user_id
+        AND c.checkin_date = dct.checkin_date
+        AND c.plan_confirmed = 1
        WHERE dct.checkin_date BETWEEN ? AND ?
          AND dct.user_id IN (${batch.map(() => '?').join(',')})
        ORDER BY dct.checkin_date, dct.user_id, dct.position, t.id`,

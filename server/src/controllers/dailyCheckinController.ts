@@ -10,7 +10,7 @@ import {
   type BlockerStatus,
   type DailyCheckinInput,
 } from '../repositories/dailyCheckinRepository';
-import { listTasks } from '../repositories/taskRepository';
+import { listPreviousConfirmedPlanTasks, listTasks } from '../repositories/taskRepository';
 import { TASK_STATUSES, type TaskStatus } from '../types';
 
 function parseIds(value: unknown, field: string): number[] {
@@ -121,7 +121,9 @@ export async function getToday(req: Request, res: Response) {
     listTasks({ assigneeId: req.user!.id }),
     loadTodayCheckin(req.user!.id),
   ]);
-  res.json({ data: { date: dateRows[0][0].today, tasks, checkin } });
+  const date = dateRows[0][0].today;
+  const yesterdayTasks = await listPreviousConfirmedPlanTasks(req.user!.id, date);
+  res.json({ data: { date, tasks, yesterdayTasks, checkin } });
 }
 
 export async function save(req: Request, res: Response) {
