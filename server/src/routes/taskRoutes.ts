@@ -4,15 +4,16 @@ import * as taskController from '../controllers/taskController';
 import * as taskFeaturesController from '../controllers/taskFeaturesController';
 import * as taskPeriodReportController from '../controllers/taskPeriodReportController';
 import * as dailyCheckinController from '../controllers/dailyCheckinController';
+import { requireAdmin } from '../middleware/auth';
 
 const router = Router();
 
 // NOTE: the static `/stats/...` route must be declared before `/:id`
 // so it isn't captured by the id parameter.
-router.get('/stats/by-assignee', asyncHandler(taskController.stats));
-router.get('/export', asyncHandler(taskFeaturesController.exportTasks));
-router.get('/report/time', asyncHandler(taskPeriodReportController.getTimeReport));
-router.get('/report/time/export', asyncHandler(taskPeriodReportController.exportTimeReport));
+router.get('/stats/by-assignee', requireAdmin, asyncHandler(taskController.stats));
+router.get('/export', requireAdmin, asyncHandler(taskFeaturesController.exportTasks));
+router.get('/report/time', requireAdmin, asyncHandler(taskPeriodReportController.getTimeReport));
+router.get('/report/time/export', requireAdmin, asyncHandler(taskPeriodReportController.exportTimeReport));
 router.get('/daily-checkin/today', asyncHandler(dailyCheckinController.getToday));
 router.post('/daily-checkin', asyncHandler(dailyCheckinController.save));
 router.get('/daily-checkin/blockers', asyncHandler(dailyCheckinController.blockers));

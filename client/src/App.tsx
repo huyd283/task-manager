@@ -51,7 +51,7 @@ export default function App() {
         <Route path="/urgent" element={<Tasks urgentOnly />} />
         <Route path="/projects" element={<ProjectManagement />} />
         <Route path="/sprints" element={<Sprints />} />
-        <Route path="/reports" element={<Reports />} />
+        <Route path="/reports" element={<AdminOnly><Reports /></AdminOnly>} />
         <Route path="/users" element={<AdminOnly><UserManagement /></AdminOnly>} />
         <Route path="/notifications" element={<AdminOnly><NotificationManagement /></AdminOnly>} />
         <Route path="/employees" element={<AdminOnly><EmployeeSyncManagement /></AdminOnly>} />

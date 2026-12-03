@@ -202,8 +202,10 @@ Tài khoản chỉ được tạo sau OTP hợp lệ. Mã nhân viên mới có 
 | GET    | `/api/tasks/:id/attachments/:attachmentId/download` | Tải tệp đính kèm với tên file UTF-8 |
 | DELETE | `/api/tasks/:id/attachments/:attachmentId` | Xóa tệp đính kèm của task |
 | DELETE | `/api/tasks/:id`                | Xoá task                                 |
-| GET    | `/api/tasks/stats/by-assignee`  | Thống kê báo cáo theo nhân sự            |
-| GET    | `/api/tasks/export`              | CSV; lọc `projectId`, `sprintId`, `from`, `to`, `assigneeId` |
+| GET    | `/api/tasks/stats/by-assignee`  | Thống kê báo cáo theo nhân sự; chỉ Admin |
+| GET    | `/api/tasks/export`              | CSV; chỉ Admin; lọc `projectId`, `sprintId`, `from`, `to`, `assigneeId` |
+| GET    | `/api/tasks/report/time`          | Báo cáo thời gian theo kỳ; chỉ Admin |
+| GET    | `/api/tasks/report/time/export`   | Xuất báo cáo thời gian; chỉ Admin |
 | GET/POST | `/api/tasks/:id/comments`      | Danh sách/tạo comment Markdown; POST `{ body }` |
 | PUT/DELETE | `/api/tasks/:id/comments/:commentId` | Sửa/xóa comment do chính user tạo |
 | GET/POST | `/api/tasks/:id/subtasks`      | Danh sách/tạo subtask |
@@ -217,7 +219,7 @@ Nâng cấp database hiện có bằng migration idempotent:
 cd server && npm run db:migrate:daily-checkin
 ```
 
-Server cũng tự chạy migration khi khởi động. Migration tạo dữ liệu triage blocker, bình luận, lịch sử và throttle nhắc theo nhân sự/ngày; các blocker trong check-in đã hoàn tất được backfill sang trạng thái `OPEN`. Admin xem toàn bộ phạm vi; Project Lead chỉ xem cùng phòng ban hoặc dự án có membership quản lý hợp lệ.
+Server cũng tự chạy migration khi khởi động. Migration tạo dữ liệu triage blocker, bình luận, lịch sử và throttle nhắc theo nhân sự/ngày; các blocker trong check-in đã hoàn tất được backfill sang trạng thái `OPEN`. Dashboard và danh sách blocker chỉ bao gồm nhân sự thuộc `DEVELOPMENT DEPARTMENT` hoặc `Phát triển Phần mềm`; Project Lead vẫn bị giới hạn thêm theo phòng ban/dự án có membership quản lý hợp lệ.
 
 | Method | Endpoint | Mô tả |
 | ------ | -------- | ----- |
@@ -233,6 +235,8 @@ Server cũng tự chạy migration khi khởi động. Migration tạo dữ li�
 Mỗi lần nhắc Daily Check-in được ghi theo người nhận vào `notification_history` và hiển thị trong menu **Thông báo**; nhấp vào một mục lịch sử để xem chi tiết. Trạng thái `RECORDED` nghĩa là Checkin đã tiếp nhận yêu cầu, không khẳng định thiết bị đã hiển thị push.
 
 Các thay đổi triage trên blocker gắn task cũng được ghi vào `/api/tasks/:id/history?date=YYYY-MM-DD`.
+
+Trong dashboard quản lý, **Đã cập nhật** tính mọi bản ghi check-in (kể cả bản nháp); **Đã hoàn tất** chỉ tính bản ghi đã submit. **Chưa cập nhật** chỉ tính người chưa có bản ghi. Menu, trang và các API báo cáo task đều yêu cầu role `admin`.
 
 Ở Daily Check-in cá nhân, mục **Hôm qua đã làm gì?** chỉ liệt kê task đã chọn trong kế hoạch của ngày liền trước khi kế hoạch đó được xác nhận (`plan_confirmed = 1`). Danh sách kế hoạch hôm nay vẫn lấy task đang được giao; bản nháp chưa xác nhận không được tính là kế hoạch trong dashboard/báo cáo.
 

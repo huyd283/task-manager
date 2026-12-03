@@ -40,8 +40,10 @@ interface EmployeeSummary {
 interface CheckinStats {
   date: string;
   totalEmployees: number;
+  updatedCheckins: number;
   completedCheckins: number;
   pendingCheckins: number;
+  updateRate: number;
   completionRate: number;
   blockerCount: number;
   reviewedTasks: number;
@@ -210,8 +212,8 @@ export default function AdminDailyCheckin() {
     });
   }, [search, stats]);
 
-  const completedEmployees = employees.filter((employee) => employee.isComplete);
-  const pendingEmployees = employees.filter((employee) => !employee.isComplete);
+  const updatedEmployees = employees.filter((employee) => employee.hasCheckin);
+  const pendingEmployees = employees.filter((employee) => !employee.hasCheckin);
   const filteredBlockers = blockers.filter((blocker) => {
     const term = search.trim().toLocaleLowerCase();
     return !term || `${blocker.reporterName} ${blocker.employeeCode} ${blocker.description} ${blocker.taskCode ?? ''} ${blocker.taskTitle ?? ''} ${blocker.projectName ?? ''}`
@@ -241,6 +243,22 @@ export default function AdminDailyCheckin() {
     setDetail(null);
     setDetailError('');
   };
+
+  useEffect(() => {
+    if (!selectedEmployee) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (selectedBlocker) {
+        setSelectedBlocker(null);
+      } else {
+        setSelectedEmployee(null);
+        setDetail(null);
+        setDetailError('');
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [selectedBlocker, selectedEmployee]);
 
   const openBlockerById = async (blockerId: number) => {
     setSelectedBlocker(null);
@@ -320,8 +338,8 @@ export default function AdminDailyCheckin() {
   const cards = [
     {
       label: 'Nhân sự đã cập nhật',
-      value: `${stats?.completedCheckins ?? 0}/${stats?.totalEmployees ?? 0}`,
-      detail: `${stats?.completionRate ?? 0}% hoàn thành`,
+      value: `${stats?.updatedCheckins ?? 0}/${stats?.totalEmployees ?? 0}`,
+      detail: `${stats?.updateRate ?? 0}% đã cập nhật`,
       icon: <CheckCircle2 size={20} />,
       color: 'text-emerald-700 bg-emerald-50',
       target: 'admin-completed',
@@ -329,7 +347,7 @@ export default function AdminDailyCheckin() {
     {
       label: 'Nhân sự chưa cập nhật',
       value: String(stats?.pendingCheckins ?? 0),
-      detail: 'Cần hoàn tất Daily Check-in',
+      detail: 'Chưa có bản ghi Daily Check-in',
       icon: <UsersRound size={20} />,
       color: 'text-amber-700 bg-amber-50',
       target: 'admin-pending',
@@ -343,7 +361,7 @@ export default function AdminDailyCheckin() {
       target: 'admin-blockers',
     },
     {
-      label: 'Tỉ lệ cập nhật',
+      label: 'Tỉ lệ hoàn tất',
       value: `${stats?.completionRate ?? 0}%`,
       detail: `${stats?.completedCheckins ?? 0}/${stats?.totalEmployees ?? 0} nhân sự đã hoàn tất`,
       icon: <ClipboardList size={20} />,
@@ -458,21 +476,23 @@ export default function AdminDailyCheckin() {
               <header className="flex items-center justify-between border-b border-emerald-100 bg-emerald-50/70 px-4 py-3">
                 <div>
                   <h3 className="text-sm font-extrabold text-emerald-900">Đã cập nhật</h3>
-                  <p className="text-xs text-emerald-700">Báo cáo hoàn tất trong ngày</p>
+                  <p className="text-xs text-emerald-700">Gồm bản nháp và báo cáo hoàn tất</p>
                 </div>
-                <span className="rounded-full bg-white px-2.5 py-1 text-sm font-black text-emerald-800">{completedEmployees.length}</span>
+                <span className="rounded-full bg-white px-2.5 py-1 text-sm font-black text-emerald-800">{updatedEmployees.length}</span>
               </header>
-              {loading ? <LaneLoading /> : completedEmployees.length === 0 ? <LaneEmpty label="Chưa có báo cáo hoàn tất." /> : (
+              {loading ? <LaneLoading /> : updatedEmployees.length === 0 ? <LaneEmpty label="Chưa có nhân sự cập nhật." /> : (
                 <ul className="searchable-select-scrollbar max-h-[440px] divide-y divide-slate-100 overflow-y-auto overscroll-contain">
-                  {completedEmployees.map((employee) => (
+                  {updatedEmployees.map((employee) => (
                     <li key={employee.userId}>
                       <button type="button" onClick={() => void openEmployee(employee)} className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-emerald-50/50">
-                        <Avatar name={employee.name} complete />
+                        <Avatar name={employee.name} complete={employee.isComplete} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-bold text-slate-900">{employee.name}</span>
                           <span className="mt-0.5 block truncate text-xs text-slate-500">{employee.employeeCode} · {employee.reviewedTaskCount} rà soát · {employee.plannedTaskCount} ưu tiên</span>
                         </span>
-                        <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-extrabold text-emerald-700">Hoàn tất</span>
+                        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${
+                          employee.isComplete ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                        }`}>{employee.isComplete ? 'Đã hoàn tất' : 'Bản nháp'}</span>
                       </button>
                     </li>
                   ))}
@@ -742,133 +762,159 @@ export default function AdminDailyCheckin() {
       )}
 
       {selectedEmployee && (
-        <div className="fixed inset-0 z-[70] flex justify-end bg-slate-950/40 backdrop-blur-[2px]" onMouseDown={(event) => {
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-[2px] sm:p-6" onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeDetail();
         }}>
-          <aside
+          <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="checkin-detail-title"
-            className="flex h-full w-full max-w-xl flex-col overflow-y-auto bg-white shadow-2xl animate-in slide-in-from-right duration-200"
+            className="flex max-h-[94vh] w-full max-w-[1440px] flex-col overflow-hidden rounded-3xl bg-white shadow-2xl animate-in fade-in zoom-in duration-200"
           >
-            <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-100 bg-white/95 px-5 py-4 backdrop-blur sm:px-6">
+            <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-indigo-600">{selectedEmployee.employeeCode} · {date}</p>
-                <h2 id="checkin-detail-title" className="mt-1 truncate text-xl font-extrabold text-slate-900">{selectedEmployee.name}</h2>
+                <h2 id="checkin-detail-title" className="mt-1 truncate text-xl font-extrabold text-slate-900 sm:text-2xl">{selectedEmployee.name}</h2>
                 <p className="mt-1 text-xs text-slate-500">{selectedEmployee.jobTitle}{selectedEmployee.department ? ` · ${selectedEmployee.department}` : ''}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${
+                    selectedEmployee.hasCheckin ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-600'
+                  }`}>{selectedEmployee.hasCheckin ? 'Đã cập nhật' : 'Chưa cập nhật'}</span>
+                  {selectedEmployee.isComplete && (
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700">Đã hoàn tất</span>
+                  )}
+                  {selectedEmployee.hasCheckin && !selectedEmployee.isComplete && (
+                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-800">Bản nháp</span>
+                  )}
+                  {selectedEmployee.hasCheckin && (
+                    <span className="text-[11px] text-slate-500">
+                      {selectedEmployee.isComplete ? 'Hoàn tất lúc' : 'Cập nhật gần nhất'}: {formatDateTime(
+                        selectedEmployee.completedAt ?? selectedEmployee.savedAt,
+                      )}
+                    </span>
+                  )}
+                </div>
               </div>
               <button type="button" onClick={closeDetail} aria-label="Đóng chi tiết nhân sự" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
                 <X size={18} />
               </button>
             </header>
-            <div className="space-y-5 p-5 sm:p-6">
+            <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 sm:p-5 lg:grid-cols-3 lg:overflow-hidden">
               {detailLoading ? (
-                <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500">
+                <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500 lg:col-span-3">
                   <Loader2 size={18} className="animate-spin" /> Đang tải nội dung cập nhật…
                 </div>
               ) : detailError ? (
-                <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+                <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 lg:col-span-3">
                   <div className="flex items-center gap-2 font-bold"><AlertCircle size={16} /> Không tải được chi tiết</div>
                   <p className="mt-1">{detailError}</p>
                 </div>
               ) : detail ? (
                 <>
-                  {!detail.checkin ? (
-                    <div className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/70 p-5 text-center">
-                      <Clock3 size={24} className="mx-auto text-amber-600" />
-                      <p className="mt-2 text-sm font-extrabold text-slate-900">Chưa gửi Daily Check-in</p>
-                      <p className="mt-1 text-xs text-slate-600">Chưa có nội dung cập nhật nào trong ngày này.</p>
+                  <section className="flex min-h-[16rem] flex-col overflow-hidden rounded-2xl border border-blue-100 bg-white lg:min-h-0">
+                    <header className="shrink-0 border-b border-blue-100 bg-blue-50/60 px-4 py-3">
+                      <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                        <span className="grid h-7 w-7 place-items-center rounded-lg bg-white text-blue-700"><ClipboardList size={15} /></span>
+                        Hôm qua đã làm gì?
+                      </h3>
+                      <p className="mt-1 pl-9 text-xs text-slate-500">Task thuộc kế hoạch hôm qua đã xác nhận</p>
+                    </header>
+                    <div className="searchable-select-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
+                      <TaskList tasks={detail.reviewedTasks} empty="Chưa ghi nhận task đã rà soát." />
                     </div>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
-                        <span className="text-xs font-bold text-slate-600">Trạng thái cập nhật</span>
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
-                          detail.checkin.isComplete ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
-                        }`}>
-                          {detail.checkin.isComplete ? 'Đã hoàn tất' : 'Bản nháp'}
-                        </span>
-                      </div>
-                      <section>
-                        <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                          <span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-50 text-blue-700"><ClipboardList size={15} /></span>
-                          Hôm qua đã làm gì?
-                        </h3>
-                        <p className="mb-2 mt-1 pl-9 text-xs text-slate-500">Các task được rà soát trong Daily Check-in</p>
-                        <TaskList tasks={detail.reviewedTasks} empty="Chưa ghi nhận task đã rà soát." />
-                      </section>
-                      <section>
-                        <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                          <span className="grid h-7 w-7 place-items-center rounded-lg bg-indigo-50 text-indigo-700"><CheckCircle2 size={15} /></span>
-                          Kế hoạch hôm nay
-                        </h3>
-                        <p className="mb-2 mt-1 pl-9 text-xs text-slate-500">Các task ưu tiên đã chọn</p>
-                        <TaskList tasks={detail.plannedTasks} empty="Chưa chọn task ưu tiên." />
-                      </section>
-                      <section>
-                        <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                          <span className={`grid h-7 w-7 place-items-center rounded-lg ${
-                            detail.checkin.blockerStatus === 'BLOCKED' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'
-                          }`}><ShieldAlert size={15} /></span>
-                          Khó khăn, vướng mắc
-                        </h3>
-                        <div className={`mt-2 rounded-xl p-4 ${
-                          detail.checkin.blockerStatus === 'BLOCKED' ? 'bg-rose-50 text-rose-900' : 'bg-emerald-50 text-emerald-900'
-                        }`}>
-                          <p className="text-sm font-bold">{detail.checkin.blockerStatus === 'BLOCKED' ? 'Cần hỗ trợ' : 'Không có vướng mắc'}</p>
-                          {detail.checkin.blockerStatus === 'BLOCKED' && (
-                            <>
-                              <p className="mt-2 whitespace-pre-wrap text-sm leading-6">{detail.checkin.blockerDescription}</p>
-                              {detail.checkin.blockerImpact && (
-                                <p className="mt-2 text-xs font-bold">Mức ảnh hưởng: {{
-                                  LOW: 'Thấp',
-                                  MEDIUM: 'Trung bình',
-                                  HIGH: 'Cao',
-                                }[detail.checkin.blockerImpact]}</p>
+                  </section>
+
+                  <section className="flex min-h-[16rem] flex-col overflow-hidden rounded-2xl border border-indigo-100 bg-white lg:min-h-0">
+                    <header className="shrink-0 border-b border-indigo-100 bg-indigo-50/60 px-4 py-3">
+                      <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                        <span className="grid h-7 w-7 place-items-center rounded-lg bg-white text-indigo-700"><CheckCircle2 size={15} /></span>
+                        Kế hoạch hôm nay
+                      </h3>
+                      <p className="mt-1 pl-9 text-xs text-slate-500">Các task ưu tiên đã chọn</p>
+                    </header>
+                    <div className="searchable-select-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
+                      <TaskList tasks={detail.plannedTasks} empty="Chưa chọn task ưu tiên." />
+                    </div>
+                  </section>
+
+                  <section className="flex min-h-[16rem] flex-col overflow-hidden rounded-2xl border border-rose-100 bg-white lg:min-h-0">
+                    <header className="shrink-0 border-b border-rose-100 bg-rose-50/60 px-4 py-3">
+                      <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                        <span className={`grid h-7 w-7 place-items-center rounded-lg bg-white ${
+                          detail.checkin?.blockerStatus === 'BLOCKED' ? 'text-rose-700' : 'text-emerald-700'
+                        }`}><ShieldAlert size={15} /></span>
+                        Khó khăn, vướng mắc
+                      </h3>
+                      <p className="mt-1 pl-9 text-xs text-slate-500">Nội dung cần hỗ trợ và trao đổi</p>
+                    </header>
+                    <div className="searchable-select-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+                      {!detail.checkin ? (
+                        <p className="rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-500">
+                          Chưa có nội dung cập nhật trong ngày này.
+                        </p>
+                      ) : (
+                        <>
+                          <div className={`rounded-xl p-4 ${
+                            detail.checkin.blockerStatus === 'BLOCKED' ? 'bg-rose-50 text-rose-900' : 'bg-emerald-50 text-emerald-900'
+                          }`}>
+                            <p className="text-sm font-bold">{detail.checkin.blockerStatus === 'BLOCKED' ? 'Cần hỗ trợ' : 'Không có vướng mắc'}</p>
+                            {detail.checkin.blockerStatus === 'BLOCKED' && (
+                              <>
+                                <p className="mt-2 whitespace-pre-wrap text-sm leading-6">{detail.checkin.blockerDescription}</p>
+                                {detail.checkin.blockerImpact && (
+                                  <p className="mt-2 text-xs font-bold">Mức ảnh hưởng: {{
+                                    LOW: 'Thấp',
+                                    MEDIUM: 'Trung bình',
+                                    HIGH: 'Cao',
+                                  }[detail.checkin.blockerImpact]}</p>
+                                )}
+                              </>
+                            )}
+                          </div>
+                          {detail.checkin.blockerFeedback && (
+                            <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+                              <p className="flex items-center gap-2 text-xs font-extrabold text-blue-900"><MessageSquare size={14} /> Phản hồi quản lý</p>
+                              <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{detail.checkin.blockerFeedback}</p>
+                              {detail.checkin.blockerFeedbackAt && (
+                                <p className="mt-2 text-[10px] text-slate-500">
+                                  {detail.checkin.blockerFeedbackBy ?? 'Quản lý'} · {formatDateTime(detail.checkin.blockerFeedbackAt)}
+                                </p>
                               )}
-                            </>
+                            </div>
                           )}
-                        </div>
-                      </section>
-                      {detail.checkin.isComplete && detail.checkin.blockerStatus === 'BLOCKED' && (
-                        <section className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4">
-                          <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                            <span className="grid h-7 w-7 place-items-center rounded-lg bg-white text-blue-700"><MessageSquare size={15} /></span>
-                            Trao đổi hỗ trợ
-                          </h3>
-                          {detail.checkin.blockerComments.length === 0 ? (
-                            <p className="mt-3 text-xs text-slate-600">Chưa có trao đổi nào.</p>
-                          ) : (
-                            <ul className="mt-3 space-y-2">
-                              {detail.checkin.blockerComments.map((comment) => (
-                                <li key={comment.id} className="rounded-xl border border-blue-100 bg-white p-3">
-                                  <p className="whitespace-pre-wrap text-sm leading-5 text-slate-700">{comment.body}</p>
-                                  <p className="mt-2 text-[10px] text-slate-400">{comment.userName ?? 'Quản lý'} · {formatDateTime(comment.createdAt)}</p>
-                                </li>
-                              ))}
-                            </ul>
+                          {detail.checkin.isComplete && detail.checkin.blockerStatus === 'BLOCKED' && (
+                            <section className="rounded-xl border border-blue-100 p-4">
+                              <h4 className="text-xs font-extrabold text-slate-900">Trao đổi hỗ trợ</h4>
+                              {detail.checkin.blockerComments.length === 0 ? (
+                                <p className="mt-2 text-xs text-slate-600">Chưa có trao đổi nào.</p>
+                              ) : (
+                                <ul className="mt-2 space-y-2">
+                                  {detail.checkin.blockerComments.map((comment) => (
+                                    <li key={comment.id} className="rounded-lg bg-blue-50/70 p-3">
+                                      <p className="whitespace-pre-wrap text-sm leading-5 text-slate-700">{comment.body}</p>
+                                      <p className="mt-2 text-[10px] text-slate-400">{comment.userName ?? 'Quản lý'} · {formatDateTime(comment.createdAt)}</p>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                              {detail.checkin.blockerId !== null && (
+                                <button type="button" onClick={() => {
+                                  const blockerId = detail.checkin?.blockerId;
+                                  if (blockerId !== null && blockerId !== undefined) void openBlockerById(blockerId);
+                                }} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-blue-800">
+                                  Mở hồ sơ triage <ArrowRight size={14} />
+                                </button>
+                              )}
+                            </section>
                           )}
-                          {detail.checkin.blockerId !== null && (
-                            <button type="button" onClick={() => {
-                              const blockerId = detail.checkin?.blockerId;
-                              if (blockerId !== null && blockerId !== undefined) void openBlockerById(blockerId);
-                            }} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-blue-800">
-                              Mở hồ sơ triage <ArrowRight size={14} />
-                            </button>
-                          )}
-                        </section>
+                        </>
                       )}
-                      <p className="border-t border-slate-100 pt-4 text-xs text-slate-400">
-                        {detail.checkin.isComplete ? 'Hoàn tất lúc' : 'Cập nhật gần nhất'}: {formatDateTime(
-                          detail.checkin.completedAt ?? detail.checkin.savedAt,
-                        )}
-                      </p>
-                    </>
-                  )}
+                    </div>
+                  </section>
                 </>
               ) : null}
             </div>
-          </aside>
+          </section>
         </div>
       )}
     </section>

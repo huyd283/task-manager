@@ -85,7 +85,7 @@ function downloadBlob(blob: Blob, filename: string) {
 
 export default function Reports() {
   const { user } = useAuth();
-  const canViewPeriodReport = user?.role === 'admin' || user?.isAccAdmin === true || user?.jobTitle === 'Project Lead';
+  const canViewPeriodReport = user?.role === 'admin';
   const [stats, setStats] = useState<AssigneeStat[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

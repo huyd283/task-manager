@@ -268,10 +268,12 @@ export default function Layout() {
             </NavLink>
 
             {/* Menu Báo cáo */}
-            <NavLink to="/reports" className={navItemClass}>
-              <BarChart3 size={18} className="shrink-0" />
-              {isSidebarOpen && <span>Báo cáo & Thống kê</span>}
-            </NavLink>
+            {isAdmin && (
+              <NavLink to="/reports" className={navItemClass}>
+                <BarChart3 size={18} className="shrink-0" />
+                {isSidebarOpen && <span>Báo cáo & Thống kê</span>}
+              </NavLink>
+            )}
 
             {/* Menu Quản lý nhân sự */}
             {isAdmin && (

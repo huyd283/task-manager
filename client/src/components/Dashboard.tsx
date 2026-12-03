@@ -284,15 +284,17 @@ export default function Dashboard() {
           <p className="mt-2 text-3xl font-extrabold tracking-tight text-blue-700">{loading ? '—' : `${totalEstimatedHours}h`}</p>
           <span className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-blue-700">Xem Task <ArrowUpRight size={14} /></span>
         </button>
-        <button
-          type="button"
-          onClick={() => navigate('/reports')}
-          className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        >
-          <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Giờ đã ghi nhận</p>
-          <p className="mt-2 text-3xl font-extrabold tracking-tight text-indigo-700">{loading ? '—' : `${totalLoggedHours}h`}</p>
-          <span className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-indigo-700">Mở báo cáo <ArrowUpRight size={14} /></span>
-        </button>
+        {user?.role === 'admin' && (
+          <button
+            type="button"
+            onClick={() => navigate('/reports')}
+            className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Giờ đã ghi nhận</p>
+            <p className="mt-2 text-3xl font-extrabold tracking-tight text-indigo-700">{loading ? '—' : `${totalLoggedHours}h`}</p>
+            <span className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-indigo-700">Mở báo cáo <ArrowUpRight size={14} /></span>
+          </button>
+        )}
       </div>
 
       {/* Khu vực Biểu Đồ Chart */}

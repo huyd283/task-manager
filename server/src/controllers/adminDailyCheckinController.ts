@@ -36,6 +36,9 @@ interface CheckinTaskRow extends RowDataPacket {
   projectName: string | null;
 }
 
+const DEVELOPMENT_DEPARTMENT_FILTER =
+  "UPPER(TRIM(COALESCE(u.department, ''))) IN ('DEVELOPMENT DEPARTMENT', 'PHÁT TRIỂN PHẦN MỀM')";
+
 function parseDate(value: unknown, field: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
@@ -116,6 +119,7 @@ async function employeesForDate(date: string, userId: number, projectId?: number
      FROM users u
      LEFT JOIN daily_checkins c ON c.user_id = u.id AND c.checkin_date = ?
      WHERE u.is_active = 1 AND u.role <> 'admin' AND u.is_acc_admin = 0
+       AND ${DEVELOPMENT_DEPARTMENT_FILTER}
        ${scopeFilter} ${projectFilter}
      ORDER BY u.name ASC`,
     [date, ...scopeParams, ...(projectId ? [projectId] : [])],
@@ -187,17 +191,9 @@ export async function stats(req: Request, res: Response) {
       savedAt: employee.savedAt,
     };
   });
+  const updated = summaries.filter((employee) => employee.hasCheckin).length;
   const completed = summaries.filter((employee) => employee.isComplete).length;
   const managerScope = await getManagerScope(req.user!.id);
-  const blockerScopeFilter = managerScope.isAdmin ? '' : `AND (
-       u.department = ? OR EXISTS (
-         SELECT 1
-         FROM project_members lead_member
-         JOIN project_members employee_member ON employee_member.project_id = lead_member.project_id
-         WHERE lead_member.user_id = ? AND lead_member.role_in_project <> 'lead'
-           AND employee_member.user_id = u.id
-       )
-     )`;
   const blockerProjectFilter = projectId
     ? `AND (
          blocker_task.project_id = ? OR EXISTS (
@@ -213,9 +209,9 @@ export async function stats(req: Request, res: Response) {
      JOIN users u ON u.id = c.user_id
      LEFT JOIN tasks blocker_task ON blocker_task.id = c.blocker_task_id
      WHERE b.status IN ('OPEN', 'IN_PROGRESS') AND c.is_complete = 1
-       ${blockerScopeFilter} ${blockerProjectFilter}`,
+       ${blockerScopeClause(managerScope.isAdmin)} ${blockerProjectFilter}`,
     [
-      ...(managerScope.isAdmin ? [] : [managerScope.department, managerScope.userId]),
+      ...blockerScopeParams(managerScope),
       ...(projectId ? [projectId, projectId] : []),
     ],
   );
@@ -226,8 +222,10 @@ export async function stats(req: Request, res: Response) {
     data: {
       date,
       totalEmployees: summaries.length,
+      updatedCheckins: updated,
       completedCheckins: completed,
-      pendingCheckins: summaries.length - completed,
+      pendingCheckins: summaries.length - updated,
+      updateRate: summaries.length > 0 ? Math.round((updated / summaries.length) * 100) : 0,
       completionRate: summaries.length > 0 ? Math.round((completed / summaries.length) * 100) : 0,
       blockerCount: blockers,
       projectId: projectId ?? null,
@@ -483,7 +481,7 @@ function parseBlockerId(value: unknown): number {
 }
 
 function blockerScopeClause(isAdmin: boolean): string {
-  return isAdmin ? '' : `AND (
+  return isAdmin ? `AND ${DEVELOPMENT_DEPARTMENT_FILTER}` : `AND ${DEVELOPMENT_DEPARTMENT_FILTER} AND (
     u.department = ? OR EXISTS (
       SELECT 1
       FROM project_members lead_member
